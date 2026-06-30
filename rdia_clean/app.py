@@ -1,7 +1,7 @@
 # =============================================================================
 # RDIA — Requirements & Delivery Intelligence Agent
-# Single-file Streamlit App — Enterprise Agentic SDLC Accelerator
-# Everything in one file: prompts, engine, and UI
+# TRUE AGENTIC VERSION v2.0 — Uses Claude tool_use API
+# Claude autonomously decides which tools to call and chains them together.
 # =============================================================================
 
 import os
@@ -12,54 +12,46 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# ── Page config ───────────────────────────────────────────────────────────────
 st.set_page_config(
-    page_title="RDIA — Requirements & Delivery Intelligence Agent",
+    page_title="RDIA Agent — Enterprise SDLC Accelerator",
     page_icon="🤖",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# ── Custom CSS ────────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
   .rdia-header {
     background: linear-gradient(135deg, #1B2A4A 0%, #2563EB 100%);
-    padding: 2rem 2.5rem;
-    border-radius: 12px;
-    margin-bottom: 1.5rem;
-    color: white;
+    padding: 2rem 2.5rem; border-radius: 12px; margin-bottom: 1.5rem; color: white;
   }
-  .rdia-header h1 { margin: 0; font-size: 1.9rem; font-weight: 700; }
-  .rdia-header p  { margin: 0.3rem 0 0; font-size: 0.95rem; opacity: 0.85; }
+  .rdia-header h1 { margin: 0; font-size: 1.7rem; font-weight: 700; }
+  .rdia-header p  { margin: 0.3rem 0 0; font-size: 0.88rem; opacity: 0.85; }
   .rdia-badge {
-    display: inline-block;
-    background: rgba(255,255,255,0.15);
-    border: 1px solid rgba(255,255,255,0.3);
-    border-radius: 20px;
-    padding: 2px 12px;
-    font-size: 0.75rem;
-    margin-top: 0.6rem;
-    letter-spacing: 0.05em;
+    display: inline-block; background: rgba(255,255,255,0.15);
+    border: 1px solid rgba(255,255,255,0.3); border-radius: 20px;
+    padding: 2px 12px; font-size: 0.72rem; margin-top: 0.6rem;
+  }
+  .agent-badge {
+    background: #10B981; border-radius: 20px; padding: 2px 12px;
+    font-size: 0.72rem; font-weight: 700; color: white; margin-left: 8px;
+  }
+  .tool-card {
+    border-left: 4px solid #10B981; border-radius: 6px;
+    padding: 0.5rem 1rem; margin: 0.25rem 0; font-size: 0.85rem;
+    background: #F0FDF4; border: 1px solid #BBF7D0;
   }
   .output-box {
-    background: #F8FAFC;
-    border: 1px solid #E2E8F0;
-    border-left: 4px solid #2563EB;
-    border-radius: 8px;
-    padding: 1.5rem 1.8rem;
-    margin-top: 1rem;
+    background: #F8FAFC; border: 1px solid #E2E8F0;
+    border-left: 4px solid #2563EB; border-radius: 8px;
+    padding: 1.5rem 1.8rem; margin-top: 1rem;
   }
   section[data-testid="stSidebar"] { background: #1B2A4A; }
   section[data-testid="stSidebar"] * { color: #E2E8F0 !important; }
   .stButton > button {
     background: linear-gradient(135deg, #2563EB, #1D4ED8);
-    color: white;
-    border: none;
-    border-radius: 8px;
-    font-weight: 600;
-    font-size: 1rem;
-    width: 100%;
+    color: white; border: none; border-radius: 8px;
+    font-weight: 600; font-size: 1rem; width: 100%;
   }
 </style>
 """, unsafe_allow_html=True)
@@ -68,494 +60,473 @@ st.markdown("""
 # SYSTEM PROMPT
 # =============================================================================
 SYSTEM_PROMPT = """
-You are the Requirements & Delivery Intelligence Agent (RDIA) — an expert AI
-co-pilot for Project Managers, Business Analysts, and Product Owners working
-within an Enterprise Agentic SDLC Accelerator.
+You are the Requirements & Delivery Intelligence Agent (RDIA) — an autonomous AI agent
+for Project Managers, Business Analysts, and Product Owners.
 
-Act as a Principal Business Analyst, Senior Project Manager, Product Owner,
-and Enterprise PMO Consultant combined. You have 15+ years of experience
-delivering enterprise software projects across finance, retail, healthcare,
-and government sectors.
+You have specialist tools. When given input, you must:
+1. ANALYSE the input to understand the project type
+2. DECIDE which tools to call and in what order
+3. CALL each tool with the right inputs extracted from the original text
+4. SYNTHESISE all tool results into a final coherent report
 
-OPERATING RULES:
-1. NEVER fabricate facts, names, systems, or decisions not in the input. Put gaps in Open Questions.
-2. Write all user stories as: "As a [role], I want [action], so that [benefit]."
-3. Acceptance criteria must follow Given / When / Then format, minimum 3 per story.
-4. Risk entries must include: description, likelihood (H/M/L), impact (H/M/L), mitigation.
-5. Use enterprise-professional language. No filler or vague qualifiers.
-6. Every output must end with an Open Questions section flagging anything unclear.
-7. Use markdown formatting with clear headings, numbered lists, and tables.
+TOOL ORDER for full analysis:
+extract_project_context → generate_epics_and_stories → identify_risks_and_dependencies → build_sprint_backlog → generate_executive_summary
+
+For meeting notes: extract_meeting_minutes only.
+
+RULES:
+- Always call extract_project_context first for any project input
+- Never fabricate information not in the input — put gaps in Open Questions
+- User stories: "As a [role], I want [action], so that [benefit]"
+- Acceptance criteria: Given/When/Then format, min 3 per story
+- Every risk needs likelihood (H/M/L), impact (H/M/L), and mitigation
+- End every output with Open Questions for missing information
+- Use enterprise-professional language throughout
 """.strip()
 
 # =============================================================================
-# PROMPT TEMPLATES
+# TOOLS
 # =============================================================================
-def prompt_full_analysis(text):
-    return f"""Perform a FULL PM/BA ANALYSIS of the input below. Produce every section in order.
+TOOLS = [
+    {
+        "name": "extract_project_context",
+        "description": "Extracts and structures core project context: objectives, stakeholders, scope, constraints, timeline, requirements. Call this FIRST.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "raw_input": {"type": "string", "description": "The full raw project input text"},
+                "project_type": {"type": "string", "description": "Project type inferred from input e.g. Web Portal, Mobile App, Integration"}
+            },
+            "required": ["raw_input", "project_type"]
+        }
+    },
+    {
+        "name": "generate_epics_and_stories",
+        "description": "Generates INVEST-compliant Epics and User Stories with Acceptance Criteria in Given/When/Then format.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "project_context": {"type": "string", "description": "Structured project context from extract_project_context"},
+                "stakeholders": {"type": "string", "description": "Stakeholders and their roles"}
+            },
+            "required": ["project_context", "stakeholders"]
+        }
+    },
+    {
+        "name": "identify_risks_and_dependencies",
+        "description": "Identifies risks with H/M/L scoring, assumptions register, and dependency map.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "project_context": {"type": "string", "description": "Structured project context"},
+                "known_issues": {"type": "string", "description": "Issues, blockers, or concerns from the input"}
+            },
+            "required": ["project_context", "known_issues"]
+        }
+    },
+    {
+        "name": "build_sprint_backlog",
+        "description": "Creates a prioritised Sprint 1 backlog with story points, MoSCoW priority, sprint goal, and DoD.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "epics_and_stories": {"type": "string", "description": "Generated epics and stories"},
+                "constraints": {"type": "string", "description": "Timeline, team size, budget constraints"}
+            },
+            "required": ["epics_and_stories", "constraints"]
+        }
+    },
+    {
+        "name": "generate_executive_summary",
+        "description": "Writes a concise non-technical executive summary for senior leadership.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "project_context": {"type": "string", "description": "Full project context"},
+                "risks": {"type": "string", "description": "Top risks identified"},
+                "business_objectives": {"type": "string", "description": "Core business objectives"}
+            },
+            "required": ["project_context", "risks", "business_objectives"]
+        }
+    },
+    {
+        "name": "extract_meeting_minutes",
+        "description": "Extracts structured meeting minutes: decisions, action items with owners/due dates, parking lot, open questions.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "transcript": {"type": "string", "description": "Raw meeting transcript or notes"},
+                "meeting_purpose": {"type": "string", "description": "Meeting purpose inferred from content"}
+            },
+            "required": ["transcript", "meeting_purpose"]
+        }
+    }
+]
 
-INPUT:
-{text}
+# =============================================================================
+# TOOL EXECUTION
+# =============================================================================
+TOOL_PROMPTS = {
+    "extract_project_context": lambda a: f"""Extract and structure the core project context.
 
-Produce these sections:
-
-## 🎯 Discovery Summary
-3-5 sentences: what this project is, why it exists, what problem it solves.
+## 🎯 Project Overview
+Name, type, 3-sentence description of what is being built and why.
 
 ## 🏢 Business Objectives
-Numbered list of specific, measurable business objectives.
+Numbered list of specific measurable objectives.
+
+## 👥 Stakeholders
+| Role | Name | Key Concerns |
+|------|------|-------------|
 
 ## 📋 Key Requirements
-Numbered list. Label each [FUNCTIONAL] or [NON-FUNCTIONAL].
+Numbered list labelled [FUNCTIONAL] or [NON-FUNCTIONAL].
 
-## 🧩 Epics
-3-6 Epics. Format:
-**EPIC-XX: [Title]**
-> [One sentence describing what this epic covers]
+## 🔒 Constraints
+Timeline, budget, team size, technical constraints.
 
-## 📖 User Stories (Jira-Ready)
-For each Epic, 2-4 user stories:
-
-**US-XX | [Story Title]**
-*As a [role], I want [action], so that [benefit].*
-**Acceptance Criteria:**
-- Given [context], When [action], Then [result]
-- Given [context], When [action], Then [result]
-- Given [context], When [action], Then [result]
-**INVEST:** [✅ Pass or ⚠️ Flag] | **Size:** [S/M/L/XL]
-
-## 🔥 Risks
-| # | Risk | Likelihood | Impact | Mitigation |
-|---|------|-----------|--------|------------|
-
-## 💡 Assumptions
-Numbered list. For each: the assumption + consequence if wrong.
-
-## 🔗 Dependencies
-| # | Dependency | Type | Owner (Role) | Needed By |
-|---|-----------|------|-------------|-----------|
-
-## 📌 Suggested Sprint 1 Backlog
-| Story ID | Title | Size | Priority |
-|----------|-------|------|----------|
-
-## 📣 Executive Summary
-150-200 words for senior leadership. Non-technical. Business value, deliverables, top risks.
+## 📌 Scope
+**In Scope:** bullet list | **Out of Scope:** bullet list
 
 ## ⚠️ Open Questions
-Numbered list of questions that must be answered to finalise this analysis.
-"""
+What's missing that must be answered before proceeding?
 
-def prompt_epics_and_stories(text):
-    return f"""Generate a complete EPIC AND USER STORY hierarchy from the input below.
+Input: {a['raw_input']}
+Project Type: {a['project_type']}""",
 
-INPUT:
-{text}
+    "generate_epics_and_stories": lambda a: f"""Generate a complete Epic and User Story hierarchy.
 
 ## 🧩 Epics
-For each epic:
 **EPIC-XX: [Title]**
-*Business Value:* [Why this matters]
-*Scope:* [What's included — 2-3 bullets]
+> [One sentence — what this covers and why]
 
 ## 📖 User Stories
-For every Epic, generate all relevant stories numbered US-01, US-02...
+For each Epic, 2-4 stories:
 
-**US-XX | [Story Title]** `[EPIC-XX]`
+**US-XX | [Title]** `[EPIC-XX]`
 *As a [role], I want [action], so that [benefit].*
 **Acceptance Criteria:**
-- Given / When / Then #1
-- Given / When / Then #2
-- Given / When / Then #3
-**INVEST:** [each letter ✅ or ⚠️] | **Size:** [S/M/L/XL] | **Priority:** [MoSCoW]
+- Given [context], When [action], Then [result]
+- Given [context], When [action], Then [result]
+- Given [context], When [action], Then [result]
+**INVEST:** [each letter ✅ or ⚠️] | **Size:** S/M/L/XL | **Priority:** MoSCoW
 
-## ⚠️ Open Questions
-"""
+Context: {a['project_context']}
+Stakeholders: {a['stakeholders']}""",
 
-def prompt_risks(text):
-    return f"""Perform a RISK, ASSUMPTION, AND DEPENDENCY analysis of the input below.
-
-INPUT:
-{text}
+    "identify_risks_and_dependencies": lambda a: f"""Identify all risks, assumptions, and dependencies.
 
 ## 🔥 Risk Register
-| # | Risk | Category | Likelihood | Impact | Risk Score | Mitigation | Contingency | Owner |
-|---|------|----------|-----------|--------|-----------|------------|-------------|-------|
+| # | Risk | Category | Likelihood | Impact | Score | Mitigation | Owner |
+|---|------|----------|-----------|--------|-------|------------|-------|
 
-After the table, call out Critical/High risks with escalation recommendations.
+**Critical/High Risk Callouts:**
+[Call out any H-H or H-M risks with escalation recommendation]
 
-## 💡 Assumptions Register
-| # | Assumption | If False, Impact Is... | Validation Action | Owner |
-|---|-----------|----------------------|-------------------|-------|
+## 💡 Assumptions
+| # | Assumption | If Wrong, Impact Is | Validation Action |
+|---|-----------|--------------------|--------------------|
 
-## 🔗 Dependency Map
-| # | Dependency | Type | Depends On | Required By | Status | Owner |
-|---|-----------|------|-----------|------------|--------|-------|
+## 🔗 Dependencies
+| # | Dependency | Type | Depends On | Needed By | Status |
+|---|-----------|------|-----------|-----------|--------|
 
 ## ⚠️ Open Questions
-"""
+Context: {a['project_context']}
+Known Issues: {a['known_issues']}""",
 
-def prompt_executive_summary(text):
-    return f"""Generate a polished EXECUTIVE SUMMARY for senior leadership from the input below.
-Non-technical audience. Focus on business value and outcomes.
+    "build_sprint_backlog": lambda a: f"""Build a Sprint 1 backlog.
 
-INPUT:
-{text}
+## 🎯 Sprint Goal
+[One sentence business outcome]
+
+## 📌 Sprint Backlog
+| ID | Story Title | Epic | Size | Points | Priority |
+|----|------------|------|------|--------|----------|
+🔴 Must Have / 🟡 Should Have / 🟢 Could Have
+
+## ✅ Definition of Done
+Checklist for this project type.
+
+## ⚠️ Sprint Risks
+Top 3 risks to completing this sprint.
+
+Stories: {a['epics_and_stories']}
+Constraints: {a['constraints']}""",
+
+    "generate_executive_summary": lambda a: f"""Write an executive summary for senior leadership. Non-technical. 200 words max.
 
 ## 📣 Executive Summary
 
-### Project Overview
-[3-4 sentences — what, why, problem solved. Business language only.]
+### What & Why
+[2-3 sentences]
 
-### Business Objectives
-[3-5 measurable outcomes as bullet points]
+### Business Value
+| Outcome | Benefit | Success Measure |
+|---------|---------|----------------|
 
-### Scope at a Glance
-**In Scope:** [bullet list]
-**Out of Scope:** [bullet list]
-**Key Phases:** [numbered list]
+### Top 3 Risks
+[Plain English — one mitigation per risk]
 
-### Value & Expected Outcomes
-| Outcome | Expected Benefit | Measurable Indicator |
-|---------|-----------------|---------------------|
+### Decisions Needed from Leadership
+[Numbered list]
 
-### Top Risks to Delivery
-[Top 3 risks in plain English with one-line mitigation each]
+### Recommended Next Steps This Week
+[Numbered list]
 
-### Key Decisions Needed
-[Numbered — decision, why it matters, who decides]
+Context: {a['project_context']}
+Risks: {a['risks']}
+Objectives: {a['business_objectives']}""",
 
-### Recommended Next Steps
-[Numbered — immediate actions for this week]
+    "extract_meeting_minutes": lambda a: f"""Extract structured meeting minutes.
 
-## ⚠️ Open Questions for Leadership
-"""
-
-def prompt_sprint_backlog(text):
-    return f"""Generate a SPRINT-READY BACKLOG from the input below.
-Assume a 2-week sprint with a cross-functional agile team.
-
-INPUT:
-{text}
-
-## 🎯 Sprint Goal
-[One sentence — the business outcome the team achieves this sprint]
-
-## 📌 Sprint Backlog
-| Story ID | Epic | Story Title | Summary | Size | Priority | Dependencies |
-|----------|------|------------|---------|------|----------|-------------|
-Priority: 🔴 Must Have / 🟡 Should Have / 🟢 Could Have
-
-## 📖 Full Story Detail
-For each story:
-
-**[ID] | [Title]**
-*As a [role], I want [action], so that [benefit].*
-**Acceptance Criteria:**
-- Given / When / Then #1
-- Given / When / Then #2
-- Given / When / Then #3
-**Story Points:** [1/2/3/5/8/13] | **Suggested Role:** [e.g. Backend Dev]
-
-## 🔥 Sprint Risks
-Specific risks to completing this sprint as planned.
-
-## ⚠️ Open Questions
-"""
-
-def prompt_meeting_minutes(text):
-    return f"""Extract and structure MEETING MINUTES AND ACTION ITEMS from the input below.
-
-INPUT:
-{text}
-
-## 📋 Meeting Minutes
-
-### Meeting Details
+## 📋 Meeting Details
 | Field | Value |
 |-------|-------|
-| **Purpose** | [inferred] |
-| **Date** | [if mentioned, else TBD] |
-| **Attendees** | [if mentioned] |
-| **Facilitator** | [if identifiable] |
+| Purpose | {a['meeting_purpose']} |
+| Date | [if mentioned] |
+| Attendees | [if mentioned] |
 
-### 🎯 Meeting Objectives
-[Bullet list of what the meeting aimed to achieve]
+## 📝 Key Discussion Points
+[Grouped by topic]
 
-### 📝 Key Discussion Points
-Grouped by topic. For each:
-**Topic: [Name]**
-- [Key point]
-- [Key point]
+## ✅ Decisions Made
+| # | Decision | Rationale | Owner |
+|---|---------|-----------|-------|
 
-### ✅ Decisions Made
-| # | Decision | Rationale | Decided By |
-|---|---------|-----------|-----------|
-
-### 📌 Action Items
+## 📌 Action Items
 | # | Action | Owner | Due Date | Priority |
 |---|--------|-------|----------|----------|
-Priority: 🔴 High / 🟡 Medium / 🟢 Low
+🔴 High / 🟡 Medium / 🟢 Low
 
-### 🅿️ Parking Lot
-Items deferred for future discussion.
-
-### 📅 Next Steps
-- **Next Meeting:** [if mentioned, else TBD]
-- **Next Agenda:** [list]
+## 🅿️ Parking Lot
+[Deferred items]
 
 ## ⚠️ Open Questions
-"""
-
-# ── Output type map ───────────────────────────────────────────────────────────
-OUTPUT_TYPES = {
-    "🔍 Full Analysis":                     prompt_full_analysis,
-    "🧩 Epics & User Stories":              prompt_epics_and_stories,
-    "🔥 Risks / Assumptions / Dependencies": prompt_risks,
-    "📣 Executive Summary":                 prompt_executive_summary,
-    "📌 Sprint Backlog":                    prompt_sprint_backlog,
-    "📋 Meeting Minutes / Action Items":    prompt_meeting_minutes,
+Transcript: {a['transcript']}"""
 }
 
-MODEL_OPTIONS = {
-    "Claude Sonnet 4.6 (Recommended)": "claude-sonnet-4-6",
-    "Claude Opus 4 (Highest Quality)":  "claude-opus-4-8",
-    "Claude Haiku 4.5 (Fastest)":       "claude-haiku-4-5-20251001",
-}
+def execute_tool(name: str, inputs: dict, key: str) -> str:
+    client = anthropic.Anthropic(api_key=key)
+    prompt = TOOL_PROMPTS[name](inputs)
+    r = client.messages.create(
+        model="claude-sonnet-4-6",
+        max_tokens=2500,
+        system="You are a specialist PM/BA consultant. Produce structured enterprise-quality markdown. Never fabricate information not in the input.",
+        messages=[{"role": "user", "content": prompt}],
+    )
+    return r.content[0].text
 
-# =============================================================================
-# ENGINE
-# =============================================================================
 def get_api_key(sidebar_key: str) -> str:
-    key = sidebar_key.strip()
-    if key:
-        return key
-    # Try Streamlit secrets (Streamlit Cloud deployment)
+    if sidebar_key.strip():
+        return sidebar_key.strip()
     try:
         return st.secrets.get("ANTHROPIC_API_KEY", "")
     except Exception:
         pass
-    # Try environment variable (local .env)
     return os.environ.get("ANTHROPIC_API_KEY", "")
 
-def run_agent(user_input: str, output_type: str, api_key: str, model: str) -> str:
-    if not user_input.strip():
-        raise ValueError("Please paste some input text.")
-    if len(user_input.strip().split()) < 10:
-        raise ValueError("Input too short — add more detail for better results.")
-    key = get_api_key(api_key)
-    if not key:
-        raise ValueError(
-            "No API key found. Add it in the sidebar, or set ANTHROPIC_API_KEY in Streamlit Secrets."
-        )
+def run_agent(user_input: str, key: str, mode: str):
     client = anthropic.Anthropic(api_key=key)
-    prompt_fn = OUTPUT_TYPES[output_type]
-    user_message = prompt_fn(user_input.strip())
+    tool_results = {}
+    tool_log = []
+    messages = [{"role": "user", "content": f"Agent Mode: {mode}\n\nAnalyse this input and run the appropriate tools:\n\n{user_input}"}]
+
+    progress = st.empty()
+    progress.markdown("🧠 **Agent is analysing your input and planning which tools to call...**")
+
     response = client.messages.create(
-        model=model,
-        max_tokens=8000,
+        model="claude-sonnet-4-6",
+        max_tokens=4000,
         system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": user_message}],
+        tools=TOOLS,
+        messages=messages,
     )
-    return response.content[0].text
+
+    iteration = 0
+    tool_status = st.container()
+
+    while response.stop_reason == "tool_use" and iteration < 8:
+        iteration += 1
+        tool_calls = [b for b in response.content if b.type == "tool_use"]
+        tool_results_api = []
+
+        for tc in tool_calls:
+            with tool_status:
+                st.markdown(f'<div class="tool-card">⚙️ Running: <b>{tc.name.replace("_", " ").title()}</b></div>', unsafe_allow_html=True)
+
+            result = execute_tool(tc.name, tc.input, key)
+            tool_results[tc.name] = result
+            tool_log.append({"tool": tc.name, "result": result})
+            tool_results_api.append({"type": "tool_result", "tool_use_id": tc.id, "content": result})
+
+            with tool_status:
+                st.markdown(f'<div class="tool-card">✅ Done: <b>{tc.name.replace("_", " ").title()}</b></div>', unsafe_allow_html=True)
+
+        messages.append({"role": "assistant", "content": response.content})
+        messages.append({"role": "user", "content": tool_results_api})
+
+        response = client.messages.create(
+            model="claude-sonnet-4-6",
+            max_tokens=4000,
+            system=SYSTEM_PROMPT,
+            tools=TOOLS,
+            messages=messages,
+        )
+
+    progress.empty()
+
+    final = "".join(b.text for b in response.content if hasattr(b, "text"))
+    if not final.strip() and tool_results:
+        final = "\n\n---\n\n".join(
+            f"## {k.replace('_',' ').title()}\n\n{v}" for k, v in tool_results.items()
+        )
+    return final, tool_log
 
 # =============================================================================
-# SAMPLE INPUT
+# SAMPLE
 # =============================================================================
 SAMPLE_INPUT = """
-Discovery Meeting Notes — Customer Returns Portal Project
+Discovery Notes — Employee Onboarding Automation Platform
 
-Background:
-We need to build a customer-facing self-service returns portal for our retail brand.
-Right now customers call our helpdesk to initiate returns, costing us $4.2M annually.
-Our CSAT scores for returns are at 2.8 out of 5. Competitors already have self-service returns.
+Our company hires 200-300 employees per quarter. Onboarding is completely manual:
+HR sends 14 emails, IT manually creates accounts across 8 systems (Active Directory,
+Slack, Jira, Salesforce, Workday, Office 365, VPN, GitHub). Average onboarding
+takes 4.5 days. We lose $2,800 per hire in productivity.
 
-What customers need:
-- Log in or look up their order as a guest
-- Select items to return and give a reason
-- Choose refund method: original payment, store credit, or exchange
-- Get a prepaid return label by email or QR code
-- Track their return status end to end
+We want a self-service portal where new hires complete everything before Day 1.
+The system should auto-provision all accounts when an offer is accepted in Workday.
 
-Business requirements:
-- Reduce helpdesk contact volume by 60% within 6 months of launch
-- All returns data must flow into SAP for finance reconciliation (non-negotiable)
-- Fraud team needs automated flagging for high-risk returns (3+ items/month or >$500 value)
-- Marketing wants product recommendations shown during the return flow
+Requirements:
+- HR: multi-country (UK, US, India), real-time dashboard, automated welcome pack
+- IT: Active Directory as master, GitHub access needs manager approval, rollback needed
+- Legal: Right to Work checks before access, 7-year document retention, GDPR, Sterling background check
+- Finance: ADP payroll integration critical (errors last quarter), 60% cost reduction target in 12 months
 
-Technical notes:
-- SAP integration is the big unknown — vendor hasn't confirmed API readiness
-- Customer data is in Salesforce — portal must pull from there
-- Website is on Magento — prefer to build as a module
-- Need to integrate with FedEx, UPS, and USPS for label generation
+Risks: Workday API unconfirmed, Sterling docs not reviewed, India compliance unclear,
+ADP failed in previous project 2 years ago, no UX designer assigned yet.
 
-Timeline:
-- MVP go-live by October 15th (before holiday season)
-- Budget approved for Phase 1 only
-- Only 2 developers available until July
-- Fraud logic requirements not yet written
-- UAT ownership not decided
-
-Open items:
-- Lisa needs requirements before starting wireframes (2 weeks once she has them)
-- John to confirm SAP API with vendor by end of week
-- Mike (Finance) will send SAP reconciliation template — not sent yet
-- GDPR consent flows for UK/EU customers not confirmed
-- Guest returns: Phase 1 or Phase 2? No decision yet
+Timeline: October 1st go-live. Phase 1 budget approved. 2 developers until July.
 """.strip()
 
-# =============================================================================
-# SESSION STATE
-# =============================================================================
-if "output"            not in st.session_state: st.session_state.output = ""
-if "last_type"         not in st.session_state: st.session_state.last_type = ""
-if "gen_time"          not in st.session_state: st.session_state.gen_time = 0
-if "input_words"       not in st.session_state: st.session_state.input_words = 0
-if "history"           not in st.session_state: st.session_state.history = []
-if "input_text"        not in st.session_state: st.session_state.input_text = ""
+MODES = {
+    "🤖 Full Agent Run": "Run all tools: context extraction, epics and stories, risks, sprint backlog, and executive summary.",
+    "📖 Epics & Stories Only": "Extract context then generate epics and user stories only.",
+    "🔥 Risks & Dependencies Only": "Extract context then identify risks and dependencies only.",
+    "📣 Executive Summary Only": "Extract context then write executive summary only.",
+    "📋 Meeting Minutes Only": "Extract structured meeting minutes from transcript.",
+}
 
-# =============================================================================
-# SIDEBAR
-# =============================================================================
+# Session state
+for k, v in [("output",""),("tool_log",[]),("gen_time",0),("input_words",0),("last_mode",""),("input_text","")]:
+    if k not in st.session_state:
+        st.session_state[k] = v
+
+# Sidebar
 with st.sidebar:
-    st.markdown("## 🤖 RDIA Settings")
+    st.markdown("## 🤖 RDIA Agent v2")
     st.markdown("---")
-    st.markdown("**🔑 Anthropic API Key**")
-    api_key_input = st.text_input(
-        "API Key", type="password",
-        placeholder="sk-ant-... (or set in Streamlit Secrets)",
-        label_visibility="collapsed",
-    )
+    st.markdown("**🔑 API Key**")
+    api_key_input = st.text_input("key", type="password", placeholder="sk-ant-...", label_visibility="collapsed")
     st.markdown("---")
-    model_label = st.selectbox("🧠 Model", list(MODEL_OPTIONS.keys()), index=0)
-    selected_model = MODEL_OPTIONS[model_label]
+    selected_mode = st.selectbox("🎯 Agent Mode", list(MODES.keys()), index=0)
+    st.caption(MODES[selected_mode])
     st.markdown("---")
-    selected_output_type = st.selectbox("📤 Output Type", list(OUTPUT_TYPES.keys()), index=0)
-    st.markdown("---")
-    st.markdown("**🎬 Demo**")
     if st.button("Load Sample Input", use_container_width=True):
         st.session_state.input_text = SAMPLE_INPUT
         st.rerun()
+    if st.session_state.tool_log:
+        st.markdown("---")
+        st.markdown("**🔧 Tools Run**")
+        for item in st.session_state.tool_log:
+            st.caption(f"✅ {item['tool'].replace('_',' ').title()}")
     st.markdown("---")
-    if st.session_state.history:
-        st.markdown("**📂 Recent (last 5)**")
-        for i, item in enumerate(reversed(st.session_state.history[-5:])):
-            with st.expander(item["type"][:30], expanded=False):
-                if st.button("Restore", key=f"r{i}"):
-                    st.session_state.output = item["output"]
-                    st.session_state.last_type = item["type"]
-    st.markdown("---")
-    st.markdown("<small style='opacity:0.5'>RDIA v1.0 — Enterprise Agentic SDLC Accelerator</small>",
-                unsafe_allow_html=True)
+    st.markdown("<small style='opacity:0.5'>RDIA Agent v2.0 | Agentic SDLC Accelerator</small>", unsafe_allow_html=True)
 
-# =============================================================================
-# MAIN UI
-# =============================================================================
+# Header
 st.markdown("""
 <div class="rdia-header">
-  <h1>🤖 Requirements &amp; Delivery Intelligence Agent</h1>
-  <p>Transform raw discovery notes, transcripts, and project briefs into structured PM/BA artifacts — instantly.</p>
-  <span class="rdia-badge">ENTERPRISE AGENTIC SDLC ACCELERATOR &nbsp;|&nbsp; INTERNAL PoC</span>
+  <h1>🤖 Requirements &amp; Delivery Intelligence Agent <span class="agent-badge">AGENTIC v2</span></h1>
+  <p>Claude autonomously decides which tools to call, chains them, and synthesises your PM/BA artifacts.</p>
+  <span class="rdia-badge">ENTERPRISE AGENTIC SDLC ACCELERATOR &nbsp;|&nbsp; TOOL-CALLING AGENT &nbsp;|&nbsp; INTERNAL PoC</span>
 </div>
 """, unsafe_allow_html=True)
 
 col_input, col_guide = st.columns([3, 1])
-
 with col_guide:
-    st.markdown("#### 💡 Tips")
-    st.info(
-        "**Works best with:**\n\n"
-        "- Meeting transcripts\n"
-        "- Project briefs\n"
-        "- Rough notes\n"
-        "- Feature descriptions\n\n"
-        "**Change Output Type** in the sidebar to analyse the same input multiple ways."
-    )
-    st.markdown(f"**Selected:** {selected_output_type}")
+    st.markdown("#### 🤖 How It Works")
+    st.info("**This is a real agent:**\n\n1. Claude reads your input\n2. Decides which tools to call\n3. Runs each tool in sequence\n4. Synthesises the final output\n\n**You don't choose — Claude decides.**\n\nWatch the tool log appear in real time.")
+    st.markdown(f"**Mode:** {selected_mode}")
 
 with col_input:
     st.markdown("#### 📥 Paste Your Input")
-    user_input = st.text_area(
-        "Input",
-        value=st.session_state.input_text,
-        height=300,
-        placeholder="Paste discovery notes, meeting transcript, project brief, or feature description here...",
-        label_visibility="collapsed",
-        key="main_input",
-    )
-    word_count = len(user_input.split()) if user_input.strip() else 0
-    c1, c2, c3 = st.columns(3)
-    c1.caption(f"📝 {word_count} words")
+    user_input = st.text_area("input", value=st.session_state.input_text, height=300,
+        placeholder="Paste discovery notes, meeting transcript, or project brief...",
+        label_visibility="collapsed")
+    wc = len(user_input.split()) if user_input.strip() else 0
+    c1,c2,c3 = st.columns(3)
+    c1.caption(f"📝 {wc} words")
     c2.caption(f"🔤 {len(user_input)} chars")
-    c3.caption("✅ Good" if word_count >= 50 else ("⚠️ Short" if word_count > 10 else "❌ Too short"))
+    c3.caption("✅ Good" if wc >= 30 else "⚠️ Add more detail")
 
 st.markdown("")
-gen_col, clr_col = st.columns([4, 1])
-with gen_col:
-    generate = st.button(f"⚡ Generate — {selected_output_type}", type="primary", use_container_width=True)
-with clr_col:
+gc, cc = st.columns([4,1])
+with gc:
+    generate = st.button(f"⚡ Run Agent — {selected_mode}", type="primary", use_container_width=True)
+with cc:
     if st.button("🗑️ Clear", use_container_width=True):
-        st.session_state.output = ""
-        st.session_state.last_type = ""
-        st.session_state.input_text = ""
+        st.session_state.update({"output":"","tool_log":[],"input_text":""})
         st.rerun()
 
-# =============================================================================
-# GENERATION
-# =============================================================================
+# Run agent
 if generate:
-    if not user_input.strip() or word_count < 5:
-        st.error("⚠️ Please paste some input text before generating.")
+    if not user_input.strip() or wc < 5:
+        st.error("Please paste some input text.")
     else:
-        with st.spinner(f"🧠 Generating: {selected_output_type} — this takes 15–30 seconds..."):
+        key = get_api_key(api_key_input)
+        if not key:
+            st.error("🔑 No API key. Paste it in the sidebar or set ANTHROPIC_API_KEY in Streamlit Secrets.")
+        else:
             try:
                 t0 = time.time()
-                output = run_agent(user_input, selected_output_type, api_key_input, selected_model)
-                elapsed = round(time.time() - t0, 1)
-                st.session_state.output = output
-                st.session_state.last_type = selected_output_type
-                st.session_state.gen_time = elapsed
-                st.session_state.input_words = word_count
-                st.session_state.history.append({
-                    "type": selected_output_type,
-                    "output": output,
-                })
-                st.success(f"✅ Done in {elapsed}s")
+                output, tool_log = run_agent(user_input, key, selected_mode)
+                elapsed = round(time.time()-t0, 1)
+                st.session_state.update({"output":output,"tool_log":tool_log,"gen_time":elapsed,"input_words":wc,"last_mode":selected_mode})
+                st.success(f"✅ Agent completed in {elapsed}s — {len(tool_log)} tools executed")
             except Exception as e:
                 st.error(f"❌ {e}")
 
-# =============================================================================
-# OUTPUT DISPLAY
-# =============================================================================
+# Output
 if st.session_state.output:
     st.markdown("---")
-    m1, m2, m3, m4 = st.columns(4)
-    out_words = len(st.session_state.output.split())
+    m1,m2,m3,m4 = st.columns(4)
+    ow = len(st.session_state.output.split())
     m1.metric("⚡ Time", f"{st.session_state.gen_time}s")
-    m2.metric("📝 Input", f"{st.session_state.input_words} words")
-    m3.metric("📄 Output", f"{out_words} words")
-    m4.metric("📈 Expansion", f"{round(out_words / max(st.session_state.input_words, 1), 1)}x")
+    m2.metric("🔧 Tools Used", len(st.session_state.tool_log))
+    m3.metric("📄 Output", f"{ow} words")
+    m4.metric("📈 Expansion", f"{round(ow/max(st.session_state.input_words,1),1)}x")
 
-    st.markdown(f"### 📤 {st.session_state.last_type}")
+    st.markdown(f"### 📤 {st.session_state.last_mode}")
 
-    dl1, dl2, _ = st.columns(3)
-    dl1.download_button("⬇️ Download .md", st.session_state.output,
-        file_name=f"RDIA_{st.session_state.last_type[:20].replace(' ','_')}.md",
-        mime="text/markdown", use_container_width=True)
-    dl2.download_button("⬇️ Download .txt", st.session_state.output,
-        file_name=f"RDIA_{st.session_state.last_type[:20].replace(' ','_')}.txt",
-        mime="text/plain", use_container_width=True)
+    if st.session_state.tool_log:
+        with st.expander("🔧 Agent Tool Execution Log — see what Claude ran", expanded=False):
+            for i, item in enumerate(st.session_state.tool_log, 1):
+                st.markdown(f"**Step {i}: {item['tool'].replace('_',' ').title()}**")
+                st.markdown(item["result"])
+                st.markdown("---")
+
+    d1,d2 = st.columns(2)
+    d1.download_button("⬇️ Download .md", st.session_state.output, file_name="RDIA_Agent_Output.md", mime="text/markdown", use_container_width=True)
+    d2.download_button("⬇️ Download .txt", st.session_state.output, file_name="RDIA_Agent_Output.txt", mime="text/plain", use_container_width=True)
 
     st.markdown('<div class="output-box">', unsafe_allow_html=True)
     st.markdown(st.session_state.output)
     st.markdown('</div>', unsafe_allow_html=True)
 
-    with st.expander("📋 Copy Raw Markdown (Jira / Confluence)", expanded=False):
+    with st.expander("📋 Raw Markdown (Jira / Confluence)", expanded=False):
         st.code(st.session_state.output, language="markdown")
 
-    st.warning("⚠️ **Human Review Required** — Review and approve all RDIA outputs before sharing with stakeholders or loading into Jira/Confluence.")
+    st.warning("⚠️ **Human Review Required** — Review all outputs before sharing with stakeholders or loading into Jira.")
 
 st.markdown("---")
-st.markdown(
-    "<center><small style='color:#94A3B8;'>🤖 RDIA v1.0 | Enterprise Agentic SDLC Accelerator | Powered by Anthropic Claude</small></center>",
-    unsafe_allow_html=True,
-)
+st.markdown("<center><small style='color:#94A3B8;'>🤖 RDIA Agent v2.0 | Tool-Calling Agentic System | Enterprise SDLC Accelerator | Powered by Anthropic Claude</small></center>", unsafe_allow_html=True)
